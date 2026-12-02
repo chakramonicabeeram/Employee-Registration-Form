@@ -17,7 +17,7 @@ from werkzeug.utils import secure_filename
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
-
+load_dotenv()
 
 # --------------------------------------------------
 # FLASK CONFIGURATION
