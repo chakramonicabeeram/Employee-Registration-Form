@@ -1,0 +1,22 @@
+
+# Environment variables and secrets
+.env
+flask_backend/.env
+
+# Python cache files
+__pycache__/
+*.py[cod]
+flask_backend/__pycache__/
+
+# Virtual environment
+venv/
+.venv/
+
+# Database backup files
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE files
+.vscode/
+flask_backend/static/uploads/

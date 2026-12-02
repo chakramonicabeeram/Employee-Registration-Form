@@ -1,0 +1,404 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Employee Profile - Employee Management System</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f4f6f9;
+            color: #333;
+        }
+
+        .navbar {
+            background: #243b55;
+            color: white;
+            padding: 16px 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .navbar h2 {
+            margin: 0;
+            font-size: 21px;
+        }
+
+        .navbar a {
+            color: white;
+            text-decoration: none;
+            margin-left: 15px;
+            font-weight: bold;
+        }
+
+        .container {
+            width: 92%;
+            max-width: 1100px;
+            margin: 30px auto;
+        }
+
+        .profile-card {
+            background: white;
+            padding: 25px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+
+        .profile-header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+
+        .profile-header h1 {
+            color: #243b55;
+            margin-bottom: 8px;
+        }
+
+        .profile-picture {
+            width: 130px;
+            height: 130px;
+            object-fit: cover;
+            border-radius: 50%;
+            border: 3px solid #243b55;
+            margin-bottom: 12px;
+        }
+
+        .placeholder-picture {
+            width: 130px;
+            height: 130px;
+            border-radius: 50%;
+            background: #e1e7ee;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 45px;
+            color: #243b55;
+            margin-bottom: 12px;
+        }
+
+        .employee-id {
+            color: #666;
+            font-weight: bold;
+        }
+
+        .section {
+            margin-top: 25px;
+        }
+
+        .section h3 {
+            color: #243b55;
+            border-bottom: 2px solid #2878c8;
+            padding-bottom: 8px;
+            margin-bottom: 15px;
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 15px;
+        }
+
+        .detail {
+            background: #f7f9fb;
+            padding: 12px;
+            border-radius: 5px;
+            overflow-wrap: anywhere;
+        }
+
+        .detail strong {
+            display: block;
+            color: #555;
+            font-size: 13px;
+            margin-bottom: 6px;
+        }
+
+        .detail span {
+            color: #222;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 25px;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 11px 18px;
+            border-radius: 5px;
+            text-decoration: none;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .btn-primary {
+            background: #2878c8;
+        }
+
+        .btn-secondary {
+            background: #6c757d;
+        }
+
+        .resume-link {
+            color: #2878c8;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        @media (max-width: 650px) {
+            .details-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .container {
+                width: 95%;
+                margin: 20px auto;
+            }
+
+            .profile-card {
+                padding: 18px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="navbar">
+        <h2>Employee Management System</h2>
+
+        <div>
+            <span>Welcome, {{ session.get('user_name', 'User') }}</span>
+            <a href="{{ url_for('logout') }}">Logout</a>
+        </div>
+    </div>
+
+    <div class="container">
+
+        <div class="profile-card">
+
+            <div class="profile-header">
+
+                {% if employee.profile_picture %}
+                    <img
+                        src="{{ url_for('static', filename='uploads/' + employee.profile_picture) }}"
+                        alt="Employee Profile Picture"
+                        class="profile-picture"
+                    >
+                {% else %}
+                    <div class="placeholder-picture">👤</div>
+                {% endif %}
+
+                <h1>{{ employee.first_name }} {{ employee.last_name }}</h1>
+
+                <p class="employee-id">
+                    Employee ID: {{ employee.employee_id }}
+                </p>
+
+            </div>
+
+            <div class="section">
+                <h3>Personal Information</h3>
+
+                <div class="details-grid">
+
+                    <div class="detail">
+                        <strong>First Name</strong>
+                        <span>{{ employee.first_name }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Last Name</strong>
+                        <span>{{ employee.last_name }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Date of Birth</strong>
+                        <span>{{ employee.dob }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Gender</strong>
+                        <span>{{ employee.gender }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Email</strong>
+                        <span>{{ employee.email }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Mobile Number</strong>
+                        <span>{{ employee.mobile }}</span>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Employment Information</h3>
+
+                <div class="details-grid">
+
+                    <div class="detail">
+                        <strong>Department</strong>
+                        <span>{{ employee.department }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Designation</strong>
+                        <span>{{ employee.designation }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Joining Date</strong>
+                        <span>{{ employee.joining_date }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Employment Type</strong>
+                        <span>{{ employee.employment_type }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Salary</strong>
+                        <span>{{ employee.salary }}</span>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Education Information</h3>
+
+                <div class="details-grid">
+
+                    <div class="detail">
+                        <strong>Qualification</strong>
+                        <span>{{ employee.qualification }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>College</strong>
+                        <span>{{ employee.college }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Graduation Year</strong>
+                        <span>{{ employee.graduation_year }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Experience</strong>
+                        <span>{{ employee.experience }} years</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Skills</strong>
+                        <span>{{ employee.skills }}</span>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Address Information</h3>
+
+                <div class="details-grid">
+
+                    <div class="detail">
+                        <strong>House Number</strong>
+                        <span>{{ employee.house_number }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>Street</strong>
+                        <span>{{ employee.street }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>City</strong>
+                        <span>{{ employee.city }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>State</strong>
+                        <span>{{ employee.state }}</span>
+                    </div>
+
+                    <div class="detail">
+                        <strong>PIN Code</strong>
+                        <span>{{ employee.pincode }}</span>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Emergency Contact</h3>
+
+                <div class="details-grid">
+                    <div class="detail">
+                        <strong>Emergency Contact Number</strong>
+                        <span>{{ employee.emergency_contact }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Resume</h3>
+
+                {% if employee.resume %}
+                    <a
+                        href="{{ url_for('static', filename='uploads/' + employee.resume) }}"
+                        target="_blank"
+                        class="resume-link"
+                    >
+                        View / Download Resume
+                    </a>
+                {% else %}
+                    <p>No resume uploaded.</p>
+                {% endif %}
+
+            </div>
+
+            <div class="buttons">
+
+                <a
+                    href="{{ url_for('edit_employee', employee_id=employee.id) }}"
+                    class="btn btn-primary"
+                >
+                    Edit My Details
+                </a>
+
+                {% if session.get('user_role') == 'admin' %}
+                    <a href="{{ url_for('admin_dashboard') }}" class="btn btn-secondary">
+                        Back to Admin Dashboard
+                    </a>
+                {% else %}
+                    <a href="{{ url_for('my_profile') }}" class="btn btn-secondary">
+                        My Profile
+                    </a>
+                {% endif %}
+
+            </div>
+
+        </div>
+
+    </div>
+
+</body>
+</html>

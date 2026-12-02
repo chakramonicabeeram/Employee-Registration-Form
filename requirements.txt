@@ -1,0 +1,8 @@
+
+Flask
+Flask-Bcrypt
+mysql-connector-python
+openpyxl
+python-dotenv
+itsdangerous
+gunicorn
