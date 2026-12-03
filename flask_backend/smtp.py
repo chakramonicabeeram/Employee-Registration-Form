@@ -3,7 +3,6 @@ import os
 import smtplib
 import json
 import urllib.request
-import urllib.error
 from email.message import EmailMessage
 from dotenv import load_dotenv
 
@@ -15,36 +14,40 @@ SMTP_PORT = 587
 SENDER_EMAIL = os.getenv("MAIL_USERNAME")
 SENDER_PASSWORD = os.getenv("MAIL_PASSWORD")
 
-RESEND_API_KEY = os.getenv("RESEND_API_KEY")
-RESEND_FROM_EMAIL = os.getenv(
-    "RESEND_FROM_EMAIL",
-    "onboarding@resend.dev"
-)
+APPS_SCRIPT_URL = os.getenv("APPS_SCRIPT_URL")
+APPS_SCRIPT_SECRET = os.getenv("APPS_SCRIPT_SECRET")
 
 
 def send_email(receiver_email, subject, body):
     try:
-        # Use Resend on Render
-        if RESEND_API_KEY:
+        # Use Google Apps Script on Render
+        if APPS_SCRIPT_URL and APPS_SCRIPT_SECRET:
             data = {
-                "from": RESEND_FROM_EMAIL,
-                "to": [receiver_email],
+                "secret": APPS_SCRIPT_SECRET,
+                "to": receiver_email,
                 "subject": subject,
-                "text": body
+                "body": body
             }
 
             request = urllib.request.Request(
-                "https://api.resend.com/emails",
+                APPS_SCRIPT_URL,
                 data=json.dumps(data).encode("utf-8"),
-                headers={ "Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", 
-                        "Accept": "application/json","User-Agent": "EmployeeRegistrationForm/1.0"
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "EmployeeRegistrationForm/1.0"
                 },
                 method="POST"
             )
 
-            with urllib.request.urlopen(request, timeout=20) as response:
-                print("Resend email response:", response.read().decode())
+            with urllib.request.urlopen(request, timeout=30) as response:
+                result = json.loads(response.read().decode("utf-8"))
+
+            if result.get("success"):
+                print("Email sent successfully through Google Apps Script!")
                 return True
+
+            print("Google Apps Script error:", result.get("error"))
+            return False
 
         # Use Gmail SMTP locally
         message = EmailMessage()
@@ -58,12 +61,8 @@ def send_email(receiver_email, subject, body):
             server.login(SENDER_EMAIL, SENDER_PASSWORD)
             server.send_message(message)
 
-        print("Email sent successfully!")
+        print("Email sent successfully through Gmail SMTP!")
         return True
-    except urllib.error.HTTPError as e:
-        error_details = e.read().decode("utf-8")
-        print("RESEND ERROR DETAILS:", error_details)
-        return False
 
     except Exception as e:
         print("Unable to send email:", str(e))
