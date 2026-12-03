@@ -20,3 +20,4 @@ venv/
 # IDE files
 .vscode/
 flask_backend/static/uploads/
+isrgrootx1.pem

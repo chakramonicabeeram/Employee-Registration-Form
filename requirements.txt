@@ -6,3 +6,4 @@ openpyxl
 python-dotenv
 itsdangerous
 gunicorn
+certifi

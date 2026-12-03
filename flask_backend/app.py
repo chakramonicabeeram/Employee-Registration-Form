@@ -26,10 +26,7 @@ load_dotenv()
 app = Flask(__name__)
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
-app.secret_key = os.environ.get(
-    "FLASK_SECRET_KEY",
-    "MyOwnPrivateFlaskSecretKey_2026_ChangeThis"
-)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY")
 
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 # --------------------------------------------------
@@ -47,21 +44,25 @@ bcrypt = Bcrypt(app)
 # --------------------------------------------------
 # EMAIL SENDING FUNCTION
 # --------------------------------------------------
-from smtp import send_email
+from flask_backend.smtp import send_email
 
 # --------------------------------------------------
 # DATABASE CONFIGURATION
 # --------------------------------------------------
 
 def get_db_connection():
+    import certifi
+
     return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="Root@10112026",
-        database="employee_db"
+        host=os.getenv("TIDB_HOST"),
+        port=int(os.getenv("TIDB_PORT", "4000")),
+        user=os.getenv("TIDB_USER"),
+        password=os.getenv("TIDB_PASSWORD"),
+        database=os.getenv("TIDB_DATABASE"),
+        ssl_ca=certifi.where(),
+        ssl_verify_cert=True,
+        ssl_verify_identity=True
     )
-
-
 # --------------------------------------------------
 # FILE UPLOAD CONFIGURATION
 # --------------------------------------------------
@@ -99,11 +100,6 @@ QUALIFICATIONS = {
     "PhD",
     "Other"
 }
-
-# --------------------------------------------------
-# FORGOT PASSWORD TOKEN FUNCTIONS
-# --------------------------------------------------
-
 # --------------------------------------------------
 # FORGOT PASSWORD TOKEN FUNCTIONS
 # --------------------------------------------------
