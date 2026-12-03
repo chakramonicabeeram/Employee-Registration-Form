@@ -61,6 +61,10 @@ def send_email(receiver_email, subject, body):
 
         print("Email sent successfully!")
         return True
+    except urllib.error.HTTPError as e:
+        error_details = e.read().decode("utf-8")
+        print("RESEND ERROR DETAILS:", error_details)
+        return False
 
     except Exception as e:
         print("Unable to send email:", str(e))
