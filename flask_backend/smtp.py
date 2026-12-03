@@ -36,9 +36,8 @@ def send_email(receiver_email, subject, body):
             request = urllib.request.Request(
                 "https://api.resend.com/emails",
                 data=json.dumps(data).encode("utf-8"),
-                headers={
-                    "Authorization": f"Bearer {RESEND_API_KEY}",
-                    "Content-Type": "application/json"
+                headers={ "Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json", 
+                        "Accept": "application/json","User-Agent": "EmployeeRegistrationForm/1.0"
                 },
                 method="POST"
             )
