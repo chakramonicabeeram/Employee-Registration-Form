@@ -17,6 +17,7 @@ from werkzeug.utils import secure_filename
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+
 load_dotenv()
 
 # --------------------------------------------------
@@ -27,8 +28,40 @@ app = Flask(__name__)
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 app.secret_key = os.environ.get("FLASK_SECRET_KEY")
+if not app.secret_key:
+    raise RuntimeError("FLASK_SECRET_KEY is not configured.")
 
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+
+# --------------------------------------------------
+# FORGOT PASSWORD TOKEN FUNCTIONS
+# --------------------------------------------------
+
+def generate_reset_token(email, password_hash):
+    serializer = URLSafeTimedSerializer(app.secret_key)
+    return serializer.dumps(
+        {"email": email, "password_hash": password_hash},
+        salt="password-reset-salt"
+    )
+
+
+def verify_reset_token(token):
+    serializer = URLSafeTimedSerializer(app.secret_key)
+    try:
+        data = serializer.loads(
+            token,
+            salt="password-reset-salt",
+            max_age=1800
+        )
+        if not isinstance(data, dict):
+            return None
+        if "email" not in data or "password_hash" not in data:
+            return None
+        return data
+    except (BadSignature, SignatureExpired):
+        return None
+
+
 # --------------------------------------------------
 # EMAIL CONFIGURATION
 # --------------------------------------------------
@@ -41,9 +74,11 @@ app.config["MAIL_PASSWORD"] = os.getenv("MAIL_PASSWORD")
 app.config["MAIL_DEFAULT_SENDER"] = os.getenv("MAIL_DEFAULT_SENDER")
 
 bcrypt = Bcrypt(app)
+
 # --------------------------------------------------
 # EMAIL SENDING FUNCTION
 # --------------------------------------------------
+
 from flask_backend.smtp import send_email
 
 # --------------------------------------------------
@@ -52,7 +87,6 @@ from flask_backend.smtp import send_email
 
 def get_db_connection():
     import certifi
-
     return mysql.connector.connect(
         host=os.getenv("TIDB_HOST"),
         port=int(os.getenv("TIDB_PORT", "4000")),
@@ -63,79 +97,101 @@ def get_db_connection():
         ssl_verify_cert=True,
         ssl_verify_identity=True
     )
+
+
 # --------------------------------------------------
 # FILE UPLOAD CONFIGURATION
 # --------------------------------------------------
 
-UPLOAD_FOLDER = os.path.join(
-    app.root_path, "static", "uploads"
-)
-
+UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 PHOTO_EXTENSIONS = {"jpg", "jpeg", "png"}
 RESUME_EXTENSIONS = {"pdf", "doc", "docx"}
 
 DEPARTMENTS = {
-    "Human Resources",
-    "Information Technology",
-    "Finance",
-    "Marketing",
-    "Sales",
-    "Operations"
+    "Human Resources", "Information Technology", "Finance",
+    "Marketing", "Sales", "Operations"
 }
 
-EMPLOYMENT_TYPES = {
-    "Full-time",
-    "Part-time",
-    "Internship",
-    "Contract"
-}
+EMPLOYMENT_TYPES = {"Full-time", "Part-time", "Internship", "Contract"}
 
 QUALIFICATIONS = {
-    "High School",
-    "Diploma",
-    "Bachelor's Degree",
-    "Master's Degree",
-    "PhD",
-    "Other"
+    "High School", "Diploma", "Bachelor's Degree",
+    "Master's Degree", "PhD", "Other"
 }
+
+
 # --------------------------------------------------
-# FORGOT PASSWORD TOKEN FUNCTIONS
+# FORGOT PASSWORD ROUTE
 # --------------------------------------------------
 
-def generate_reset_token(email, password_hash):
-    serializer = URLSafeTimedSerializer(app.secret_key)
+@app.route("/forgot_password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip()
 
-    return serializer.dumps(
-        {
-            "email": email,
-            "password_hash": password_hash
-        },
-        salt="password-reset-salt"
-    )
+        if email:
+            connection = None
+            cursor = None
+            try:
+                connection = get_db_connection()
+                cursor = connection.cursor()
+                cursor.execute(
+                    """
+                    SELECT email, password_hash
+                    FROM users
+                    WHERE email = %s
+                    """,
+                    (email,)
+                )
+                user = cursor.fetchone()
 
+                if user:
+                    token = generate_reset_token(user[0], user[1])
+                    base_url = request.url_root.rstrip("/")
+                    reset_link = f"{base_url}/reset_password/{token}"
 
-def verify_reset_token(token):
-    serializer = URLSafeTimedSerializer(app.secret_key)
+                    email_subject = "Password Reset Request"
+                    email_body = f"""
+Hello,
 
-    try:
-        data = serializer.loads(
-            token,
-            salt="password-reset-salt",
-            max_age=1800
+We received a request to reset your Employee Management System password.
+
+Click the link below to reset your password:
+
+{reset_link}
+
+This link is valid for 30 minutes.
+
+If you did not request this password reset, please ignore this email.
+
+Thank you,
+Apical Soft Solutions
+"""
+                    try:
+                        if not send_email(user[0], email_subject, email_body):
+                            app.logger.error("Unable to send password reset email.")
+                    except Exception:
+                        app.logger.exception("Password reset email sending failed.")
+
+            except mysql.connector.Error:
+                app.logger.exception("Forgot password database error.")
+            finally:
+                if cursor:
+                    cursor.close()
+                if connection and connection.is_connected():
+                    connection.close()
+
+        flash(
+            "If your email address is registered, "
+            "you will receive a password reset link."
         )
+        return redirect(url_for("forgot_password"))
 
-        if not isinstance(data, dict):
-            return None
+    return render_template("forgot_password.html")
 
-        if "email" not in data or "password_hash" not in data:
-            return None
 
-        return data
-
-    except (BadSignature, SignatureExpired):
-        return None
 # --------------------------------------------------
 # LOGIN CHECKS
 # --------------------------------------------------
@@ -145,17 +201,11 @@ def logged_in():
 
 
 def is_admin():
-    return (
-        logged_in()
-        and session.get("user_role") == "admin"
-    )
+    return logged_in() and session.get("user_role") == "admin"
 
 
 def is_employee():
-    return (
-        logged_in()
-        and session.get("user_role") == "employee"
-    )
+    return logged_in() and session.get("user_role") == "employee"
 
 
 # --------------------------------------------------
@@ -165,19 +215,14 @@ def is_employee():
 def allowed_file(filename, allowed_extensions):
     return (
         "." in filename
-        and filename.rsplit(".", 1)[1].lower()
-        in allowed_extensions
+        and filename.rsplit(".", 1)[1].lower() in allowed_extensions
     )
 
 
 def save_upload(file_storage, allowed_extensions, prefix):
-    original_name = secure_filename(
-        file_storage.filename or ""
-    )
-
+    original_name = secure_filename(file_storage.filename or "")
     if not original_name:
         raise ValueError("Please select a file.")
-
     if not allowed_file(original_name, allowed_extensions):
         raise ValueError("Invalid file type.")
 
@@ -185,34 +230,16 @@ def save_upload(file_storage, allowed_extensions, prefix):
     file_size = file_storage.stream.tell()
     file_storage.stream.seek(0)
 
-    limit = (
-        2 * 1024 * 1024
-        if prefix == "photo"
-        else 5 * 1024 * 1024
-    )
-
+    limit = 2 * 1024 * 1024 if prefix == "photo" else 5 * 1024 * 1024
     if file_size > limit:
         if prefix == "photo":
-            raise ValueError(
-                "Profile photograph must be 2 MB or smaller."
-            )
-
-        raise ValueError(
-            "Resume must be 5 MB or smaller."
-        )
+            raise ValueError("Profile photograph must be 2 MB or smaller.")
+        raise ValueError("Resume must be 5 MB or smaller.")
 
     extension = original_name.rsplit(".", 1)[1].lower()
-
-    saved_name = (
-        f"{prefix}_{uuid.uuid4().hex}.{extension}"
-    )
-
-    file_path = os.path.join(
-        UPLOAD_FOLDER, saved_name
-    )
-
+    saved_name = f"{prefix}_{uuid.uuid4().hex}.{extension}"
+    file_path = os.path.join(UPLOAD_FOLDER, saved_name)
     file_storage.save(file_path)
-
     return saved_name
 
 
@@ -220,20 +247,13 @@ def remove_saved_files(filenames):
     for filename in filenames:
         if not filename:
             continue
-
         safe_name = os.path.basename(filename)
-
-        file_path = os.path.join(
-            UPLOAD_FOLDER, safe_name
-        )
-
+        file_path = os.path.join(UPLOAD_FOLDER, safe_name)
         if os.path.isfile(file_path):
             try:
                 os.remove(file_path)
             except OSError:
-                app.logger.exception(
-                    "Unable to remove uploaded file."
-                )
+                app.logger.exception("Unable to remove uploaded file.")
 
 
 # --------------------------------------------------
@@ -247,7 +267,6 @@ def form_error(
     employee=None
 ):
     flash(message)
-
     if form_data is None:
         form_data = request.form.to_dict()
 
@@ -274,210 +293,146 @@ def validate_employee_form(form):
     data = {}
 
     first_name = (form.get("first_name") or "").strip()
-
     if not re.fullmatch(r"[A-Za-z ]{1,50}", first_name):
         return None, (
             "First Name is required and must contain "
             "letters only (maximum 50 characters)."
         )
-
     data["first_name"] = first_name
 
     last_name = (form.get("last_name") or "").strip()
-
     if not re.fullmatch(r"[A-Za-z ]{1,50}", last_name):
         return None, (
             "Last Name is required and must contain "
             "letters only (maximum 50 characters)."
         )
-
     data["last_name"] = last_name
 
     try:
         dob = datetime.strptime(
-            (form.get("dob") or "").strip(),
-            "%Y-%m-%d"
+            (form.get("dob") or "").strip(), "%Y-%m-%d"
         ).date()
-
         if dob >= date.today():
             return None, "Date of Birth must be before today."
-
     except ValueError:
         return None, "Please enter a valid Date of Birth."
-
     data["dob"] = dob
 
     gender = (form.get("gender") or "").strip()
-
     if gender not in {"Male", "Female", "Other"}:
         return None, "Please select a valid Gender."
-
     data["gender"] = gender
 
     email = (form.get("email") or "").strip()
-
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return None, "Please enter a valid email address."
-
     data["email"] = email
 
     mobile = (form.get("mobile") or "").strip()
-
     if not re.fullmatch(r"[0-9]{10}", mobile):
         return None, "Mobile Number must contain exactly 10 digits."
-
     data["mobile"] = mobile
 
     department = (form.get("department") or "").strip()
-
     if department not in DEPARTMENTS:
         return None, "Please select a valid Department."
-
     data["department"] = department
 
     designation = (form.get("designation") or "").strip()
-
     if not 2 <= len(designation) <= 50:
         return None, "Designation must contain 2 to 50 characters."
-
     data["designation"] = designation
 
     try:
         joining_date = datetime.strptime(
-            (form.get("joining_date") or "").strip(),
-            "%Y-%m-%d"
+            (form.get("joining_date") or "").strip(), "%Y-%m-%d"
         ).date()
-
         if joining_date > date.today():
             return None, "Date of Joining cannot be in the future."
-
         if joining_date < dob:
             return None, (
                 "Date of Joining cannot be earlier than Date of Birth."
             )
-
     except ValueError:
         return None, "Please enter a valid Date of Joining."
-
     data["joining_date"] = joining_date
 
-    employment_type = (
-        form.get("employment_type") or ""
-    ).strip()
-
+    employment_type = (form.get("employment_type") or "").strip()
     if employment_type not in EMPLOYMENT_TYPES:
         return None, "Please select a valid Employment Type."
-
     data["employment_type"] = employment_type
 
     try:
-        salary = float(
-            (form.get("salary") or "").strip()
-        )
-
+        salary = float((form.get("salary") or "").strip())
         if not 0 < salary <= 99999999.99:
             return None, "Please enter a valid Annual Salary."
-
     except ValueError:
         return None, "Annual Salary must be a valid number."
-
     data["salary"] = salary
 
-    qualification = (
-        form.get("qualification") or ""
-    ).strip()
-
+    qualification = (form.get("qualification") or "").strip()
     if qualification not in QUALIFICATIONS:
         return None, "Please select a valid Highest Qualification."
-
     data["qualification"] = qualification
 
     college = (form.get("college") or "").strip()
-
     if not 2 <= len(college) <= 100:
         return None, "College Name must contain 2 to 100 characters."
-
     data["college"] = college
 
     try:
         graduation_year = int(
             (form.get("graduation_year") or "").strip()
         )
-
         if not 1950 <= graduation_year <= date.today().year:
             return None, "Please enter a valid Graduation Year."
-
     except ValueError:
         return None, "Graduation Year must be a valid year."
-
     data["graduation_year"] = graduation_year
 
     skills = (form.get("skills") or "").strip()
-
     if not skills or len(skills) > 500:
         return None, "Technical Skills are required (maximum 500 characters)."
-
     data["skills"] = skills
 
     try:
-        experience = float(
-            (form.get("experience") or "").strip()
-        )
-
+        experience = float((form.get("experience") or "").strip())
         if not 0 <= experience <= 50:
             return None, "Years of Experience must be between 0 and 50."
-
     except ValueError:
         return None, "Years of Experience must be a valid number."
-
     data["experience"] = experience
 
-    house_number = (
-        form.get("house_number") or ""
-    ).strip()
-
+    house_number = (form.get("house_number") or "").strip()
     if not house_number or len(house_number) > 30:
         return None, "House Number is required (maximum 30 characters)."
-
     data["house_number"] = house_number
 
     street = (form.get("street") or "").strip()
-
     if not 2 <= len(street) <= 100:
         return None, "Street must contain 2 to 100 characters."
-
     data["street"] = street
 
     city = (form.get("city") or "").strip()
-
     if not re.fullmatch(r"[A-Za-z ]{2,50}", city):
         return None, "City must contain 2 to 50 letters."
-
     data["city"] = city
 
     state = (form.get("state") or "").strip()
-
     if not re.fullmatch(r"[A-Za-z ]{2,50}", state):
         return None, "State must contain 2 to 50 letters."
-
     data["state"] = state
 
     pincode = (form.get("pincode") or "").strip()
-
     if not re.fullmatch(r"[0-9]{6}", pincode):
         return None, "PIN Code must contain exactly 6 digits."
-
     data["pincode"] = pincode
 
-    emergency_contact = (
-        form.get("emergency_contact") or ""
-    ).strip()
-
+    emergency_contact = (form.get("emergency_contact") or "").strip()
     if not re.fullmatch(r"[0-9]{10}", emergency_contact):
         return None, (
             "Emergency Contact Number must contain exactly 10 digits."
         )
-
     data["emergency_contact"] = emergency_contact
 
     return data, None
@@ -497,14 +452,12 @@ def login():
     if request.method == "POST":
         email = (request.form.get("email") or "").strip()
         password = request.form.get("password") or ""
-
         connection = None
         cursor = None
 
         try:
             connection = get_db_connection()
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 SELECT id, full_name, email, password_hash, role
@@ -513,14 +466,10 @@ def login():
                 """,
                 (email,)
             )
-
             user = cursor.fetchone()
 
-            if user and bcrypt.check_password_hash(
-                user[3], password
-            ):
+            if user and bcrypt.check_password_hash(user[3], password):
                 role = (user[4] or "employee").lower()
-
                 if role not in {"admin", "employee"}:
                     flash("This account has an invalid role.")
                     return redirect(url_for("login"))
@@ -530,7 +479,6 @@ def login():
                 session["user_name"] = user[1]
                 session["user_email"] = user[2]
                 session["user_role"] = role
-
                 return redirect(url_for("home"))
 
             flash("Invalid email address or password.")
@@ -538,11 +486,9 @@ def login():
         except mysql.connector.Error:
             app.logger.exception("Login database error.")
             flash("Unable to log in. Please check the database connection.")
-
         finally:
             if cursor:
                 cursor.close()
-
             if connection and connection.is_connected():
                 connection.close()
 
@@ -558,28 +504,13 @@ def login():
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
-        full_name = (
-            request.form.get("full_name") or ""
-        ).strip()
-
-        username = (
-            request.form.get("username") or ""
-        ).strip()
-
-        email = (
-            request.form.get("email") or ""
-        ).strip()
-
+        full_name = (request.form.get("full_name") or "").strip()
+        username = (request.form.get("username") or "").strip()
+        email = (request.form.get("email") or "").strip()
         password = request.form.get("password") or ""
+        confirm_password = request.form.get("confirm_password") or ""
 
-        confirm_password = (
-            request.form.get("confirm_password") or ""
-        )
-
-        if not all([
-            full_name, username, email,
-            password, confirm_password
-        ]):
+        if not all([full_name, username, email, password, confirm_password]):
             flash("Please fill in all required fields.")
             return redirect(url_for("register"))
 
@@ -601,11 +532,9 @@ def register():
 
         connection = None
         cursor = None
-
         try:
             connection = get_db_connection()
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 SELECT id
@@ -614,7 +543,6 @@ def register():
                 """,
                 (email, username)
             )
-
             if cursor.fetchone():
                 flash("Email or username already registered.")
                 return redirect(url_for("register"))
@@ -623,27 +551,18 @@ def register():
                 password
             ).decode("utf-8")
 
-            # All public registrations receive employee role.
-            # Users cannot select or create an admin role here.
+            # Public registrations are always assigned the employee role.
             cursor.execute(
                 """
                 INSERT INTO users
                 (full_name, username, email, password_hash, role)
                 VALUES (%s, %s, %s, %s, 'employee')
                 """,
-                (
-                    full_name,
-                    username,
-                    email,
-                    hashed_password
-                )
+                (full_name, username, email, hashed_password)
             )
-
             connection.commit()
 
-            # Send account registration confirmation email
             email_subject = "Employee Registration Successful"
-
             email_body = f"""
 Hello {full_name},
 
@@ -659,28 +578,28 @@ You can now log in to the Employee Management System.
 Thank you,
 Apical Soft Solutions
 """
+            try:
+                send_email(email, email_subject, email_body)
+            except Exception:
+                app.logger.exception(
+                    "Account created, but confirmation email could not be sent."
+                )
 
-            send_email(email, email_subject, email_body)
             flash("Account created successfully. Please log in.")
             return redirect(url_for("login"))
 
         except IntegrityError:
             if connection:
                 connection.rollback()
-
             flash("Email or username already registered.")
-
         except mysql.connector.Error:
             if connection:
                 connection.rollback()
-
             app.logger.exception("Registration database error.")
             flash("Unable to create account. Please check the database.")
-
         finally:
             if cursor:
                 cursor.close()
-
             if connection and connection.is_connected():
                 connection.close()
 
@@ -690,102 +609,6 @@ Apical Soft Solutions
 
 
 # --------------------------------------------------
-# --------------------------------------------------
-# FORGOT PASSWORD
-# --------------------------------------------------
-
-# --------------------------------------------------
-# FORGOT PASSWORD
-# --------------------------------------------------
-
-@app.route("/forgot_password", methods=["GET", "POST"])
-def forgot_password():
-
-    if request.method == "POST":
-
-        email = (request.form.get("email") or "").strip()
-
-        if email:
-
-            connection = None
-            cursor = None
-
-            try:
-                connection = get_db_connection()
-                cursor = connection.cursor()
-
-                cursor.execute(
-                    """
-                    SELECT email, password_hash
-                    FROM users
-                    WHERE email = %s
-                    """,
-                    (email,)
-                )
-
-                user = cursor.fetchone()
-
-                if user:
-                    token = generate_reset_token(
-                        user[0],
-                        user[1]
-                    )
-
-                    reset_link = url_for(
-                        "reset_password",
-                        token=token,
-                        _external=True
-                    )
-
-                    email_subject = "Password Reset Request"
-
-                    email_body = f"""
-Hello,
-
-We received a request to reset your Employee Management System password.
-
-Click the link below to reset your password:
-
-{reset_link}
-
-This link is valid for 30 minutes.
-
-If you did not request this password reset, please ignore this email.
-
-Thank you,
-Apical Soft Solutions
-"""
-
-                    if not send_email(
-                        user[0],
-                        email_subject,
-                        email_body
-                    ):
-                        app.logger.error(
-                            "Unable to send password reset email."
-                        )
-
-            except mysql.connector.Error:
-                app.logger.exception(
-                    "Forgot password database error."
-                )
-
-            finally:
-                if cursor:
-                    cursor.close()
-
-                if connection and connection.is_connected():
-                    connection.close()
-
-        flash(
-            "If your email address is registered, "
-            "you will receive a password reset link."
-        )
-
-        return redirect(url_for("forgot_password"))
-
-    return render_template("forgot_password.html")
-# --------------------------------------------------
 # HOME ROUTE
 # --------------------------------------------------
 
@@ -793,13 +616,10 @@ Apical Soft Solutions
 def home():
     if not logged_in():
         return redirect(url_for("login"))
-
     if is_admin():
         return redirect(url_for("admin_dashboard"))
-
     if is_employee():
         return redirect(url_for("employee_dashboard"))
-
     session.clear()
     return redirect(url_for("login"))
 
@@ -816,41 +636,35 @@ def employee_dashboard():
 
     connection = None
     cursor = None
-
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-
         cursor.execute(
             "SELECT * FROM employees WHERE user_id = %s",
             (session["user_id"],)
         )
-
         employee = cursor.fetchone()
-
         return render_template(
             "employee_dashboard.html",
             employee=employee,
             user_name=session.get("user_name")
         )
-
     except mysql.connector.Error:
         app.logger.exception("Unable to load Employee Dashboard.")
-
         flash("Unable to load your employee details.")
-
         return render_template(
             "employee_dashboard.html",
             employee=None,
             user_name=session.get("user_name")
         )
-
     finally:
         if cursor:
             cursor.close()
-
         if connection and connection.is_connected():
             connection.close()
+
+
+
 # --------------------------------------------------
 # ADMIN DASHBOARD
 # --------------------------------------------------
@@ -862,7 +676,6 @@ def admin_dashboard():
         return redirect(url_for("home"))
 
     search = (request.args.get("search") or "").strip()
-
     connection = None
     cursor = None
 
@@ -870,6 +683,7 @@ def admin_dashboard():
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
+        # Fetch employee records
         if search:
             like = f"%{search}%"
 
@@ -886,7 +700,6 @@ def admin_dashboard():
                 """,
                 (like, like, like, like, like)
             )
-
         else:
             cursor.execute(
                 "SELECT * FROM employees ORDER BY id ASC"
@@ -894,21 +707,43 @@ def admin_dashboard():
 
         employees = cursor.fetchall()
 
+        # Fetch Contact Us tickets, including their current status
+        cursor.execute(
+            """
+            SELECT
+                id,
+                employee_name,
+                employee_email,
+                subject,
+                message,
+                COALESCE(status, 'Open') AS status,
+                created_at
+            FROM employee_issues
+            ORDER BY created_at DESC
+            """
+        )
+
+        issues = cursor.fetchall()
+
         return render_template(
             "home.html",
             employees=employees,
+            issues=issues,
             user_name=session.get("user_name"),
             search=search
         )
 
     except mysql.connector.Error:
-        app.logger.exception("Unable to load Admin Dashboard.")
+        app.logger.exception(
+            "Unable to load Admin Dashboard."
+        )
 
-        flash("Unable to load employee records.")
+        flash("Unable to load Admin Dashboard records.")
 
         return render_template(
             "home.html",
             employees=[],
+            issues=[],
             user_name=session.get("user_name"),
             search=search
         )
@@ -919,7 +754,67 @@ def admin_dashboard():
 
         if connection and connection.is_connected():
             connection.close()
+# --------------------------------------------------
+# UPDATE EMPLOYEE ISSUE STATUS - ADMIN ONLY
+# --------------------------------------------------
 
+@app.route("/update_issue_status/<int:issue_id>", methods=["POST"])
+def update_issue_status(issue_id):
+    if not is_admin():
+        flash("Only Admins can update issue statuses.")
+        return redirect(url_for("login"))
+
+    new_status = (request.form.get("status") or "").strip()
+
+    allowed_statuses = {"Open", "In Progress", "Resolved"}
+
+    if new_status not in allowed_statuses:
+        flash("Please select a valid issue status.")
+        return redirect(url_for("admin_dashboard"))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+
+        cursor.execute(
+            "SELECT id FROM employee_issues WHERE id = %s",
+            (issue_id,)
+        )
+
+        if not cursor.fetchone():
+            flash("Issue not found.")
+            return redirect(url_for("admin_dashboard"))
+
+        cursor.execute(
+            """
+            UPDATE employee_issues
+            SET status = %s
+            WHERE id = %s
+            """,
+            (new_status, issue_id)
+        )
+
+        connection.commit()
+        flash("Issue status updated successfully.")
+
+    except mysql.connector.Error:
+        if connection:
+            connection.rollback()
+
+        app.logger.exception("Unable to update issue status.")
+        flash("Unable to update issue status. Please try again.")
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(url_for("admin_dashboard"))
 
 # --------------------------------------------------
 # EMPLOYEE'S OWN PROFILE
@@ -933,16 +828,13 @@ def my_profile():
 
     connection = None
     cursor = None
-
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-
         cursor.execute(
             "SELECT * FROM employees WHERE user_id = %s",
             (session["user_id"],)
         )
-
         employee = cursor.fetchone()
 
         if not employee:
@@ -955,17 +847,13 @@ def my_profile():
             user_name=session.get("user_name"),
             is_admin=False
         )
-
     except mysql.connector.Error:
         app.logger.exception("Unable to load employee profile.")
-
         flash("Unable to load your profile.")
         return redirect(url_for("login"))
-
     finally:
         if cursor:
             cursor.close()
-
         if connection and connection.is_connected():
             connection.close()
 
@@ -989,7 +877,6 @@ def view_employee_profile(employee_id):
 
     connection = None
     cursor = None
-
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
@@ -999,7 +886,6 @@ def view_employee_profile(employee_id):
                 "SELECT * FROM employees WHERE id = %s",
                 (employee_id,)
             )
-
         elif is_employee():
             cursor.execute(
                 """
@@ -1009,13 +895,11 @@ def view_employee_profile(employee_id):
                 """,
                 (employee_id, session["user_id"])
             )
-
         else:
             flash("You do not have permission to view this profile.")
             return redirect(url_for("login"))
 
         employee = cursor.fetchone()
-
         if not employee:
             flash("Employee record not found or access denied.")
             return redirect(url_for("home"))
@@ -1026,17 +910,13 @@ def view_employee_profile(employee_id):
             user_name=session.get("user_name"),
             is_admin=is_admin()
         )
-
     except mysql.connector.Error:
         app.logger.exception("Unable to load employee profile.")
-
         flash("Unable to load the employee profile.")
         return redirect(url_for("home"))
-
     finally:
         if cursor:
             cursor.close()
-
         if connection and connection.is_connected():
             connection.close()
 
@@ -1049,31 +929,24 @@ def view_employee_profile(employee_id):
 def add_employee():
     if not logged_in():
         return redirect(url_for("login"))
-
     if not (is_admin() or is_employee()):
         return redirect(url_for("login"))
 
-    # An employee can create only one personal record.
     if is_employee():
         connection = None
         cursor = None
-
         try:
             connection = get_db_connection()
             cursor = connection.cursor()
-
             cursor.execute(
                 "SELECT id FROM employees WHERE user_id = %s",
                 (session["user_id"],)
             )
-
             if cursor.fetchone():
                 return redirect(url_for("my_profile"))
-
         finally:
             if cursor:
                 cursor.close()
-
             if connection and connection.is_connected():
                 connection.close()
 
@@ -1083,144 +956,87 @@ def add_employee():
         saved_files = []
 
         data, error = validate_employee_form(request.form)
-
         if error:
             return form_error(error)
 
         photo = request.files.get("profile_picture")
         resume = request.files.get("resume")
-
         if not photo or not photo.filename:
             return form_error("Please upload a profile photograph.")
-
         if not resume or not resume.filename:
             return form_error("Please upload your resume.")
 
         try:
-            photo_name = save_upload(
-                photo, PHOTO_EXTENSIONS, "photo"
-            )
+            photo_name = save_upload(photo, PHOTO_EXTENSIONS, "photo")
             saved_files.append(photo_name)
-
-            resume_name = save_upload(
-                resume, RESUME_EXTENSIONS, "resume"
-            )
+            resume_name = save_upload(resume, RESUME_EXTENSIONS, "resume")
             saved_files.append(resume_name)
 
             connection = get_db_connection()
             cursor = connection.cursor()
 
             temporary_id = "TMP" + uuid.uuid4().hex[:10]
-
             columns = [
-                "employee_id", "user_id", "first_name",
-                "last_name", "dob", "gender", "email",
-                "mobile", "department", "designation",
-                "joining_date", "employment_type", "salary",
-                "qualification", "college", "graduation_year",
-                "skills", "experience", "house_number",
-                "street", "city", "state", "pincode",
-                "emergency_contact", "profile_picture", "resume"
+                "employee_id", "user_id", "first_name", "last_name",
+                "dob", "gender", "email", "mobile", "department",
+                "designation", "joining_date", "employment_type", "salary",
+                "qualification", "college", "graduation_year", "skills",
+                "experience", "house_number", "street", "city", "state",
+                "pincode", "emergency_contact", "profile_picture", "resume"
             ]
-
-            linked_user_id = (
-                session["user_id"] if is_employee() else None
-            )
-
+            linked_user_id = session["user_id"] if is_employee() else None
             values = [
-                temporary_id,
-                linked_user_id,
-                data["first_name"],
-                data["last_name"],
-                data["dob"],
-                data["gender"],
-                data["email"],
-                data["mobile"],
-                data["department"],
-                data["designation"],
-                data["joining_date"],
-                data["employment_type"],
-                data["salary"],
-                data["qualification"],
-                data["college"],
-                data["graduation_year"],
-                data["skills"],
-                data["experience"],
-                data["house_number"],
-                data["street"],
-                data["city"],
-                data["state"],
-                data["pincode"],
-                data["emergency_contact"],
-                photo_name,
-                resume_name
+                temporary_id, linked_user_id, data["first_name"],
+                data["last_name"], data["dob"], data["gender"],
+                data["email"], data["mobile"], data["department"],
+                data["designation"], data["joining_date"],
+                data["employment_type"], data["salary"],
+                data["qualification"], data["college"],
+                data["graduation_year"], data["skills"],
+                data["experience"], data["house_number"], data["street"],
+                data["city"], data["state"], data["pincode"],
+                data["emergency_contact"], photo_name, resume_name
             ]
-
-            placeholders = ", ".join(
-                ["%s"] * len(values)
-            )
-
+            placeholders = ", ".join(["%s"] * len(values))
             cursor.execute(
                 f"""
-                INSERT INTO employees
-                ({", ".join(columns)})
+                INSERT INTO employees ({", ".join(columns)})
                 VALUES ({placeholders})
                 """,
                 values
             )
-
             new_id = cursor.lastrowid
-
             cursor.execute(
-                """
-                UPDATE employees
-                SET employee_id = %s
-                WHERE id = %s
-                """,
+                "UPDATE employees SET employee_id = %s WHERE id = %s",
                 (f"EMP{new_id:04d}", new_id)
             )
-
             connection.commit()
 
             flash("Employee registered successfully!")
-
             if is_employee():
                 return redirect(url_for("my_profile"))
-
             return redirect(url_for("admin_dashboard"))
 
         except IntegrityError:
             if connection:
                 connection.rollback()
-
             remove_saved_files(saved_files)
-
             return form_error(
                 "This email address or mobile number is already registered."
             )
-
         except (mysql.connector.Error, OSError, ValueError) as error:
             if connection:
                 connection.rollback()
-
             remove_saved_files(saved_files)
-
-            app.logger.exception(
-                "Employee registration error: %s", error
-            )
-
+            app.logger.exception("Employee registration error: %s", error)
             message = (
-                str(error)
-                if isinstance(error, ValueError)
+                str(error) if isinstance(error, ValueError)
                 else "Unable to save employee details. Please check the database and uploaded files."
             )
-
             return form_error(message)
-
         finally:
             if cursor:
                 cursor.close()
-
             if connection and connection.is_connected():
                 connection.close()
 
@@ -1235,14 +1051,10 @@ def add_employee():
 # EDIT EMPLOYEE
 # --------------------------------------------------
 
-@app.route(
-    "/edit_employee/<int:employee_id>",
-    methods=["GET", "POST"]
-)
+@app.route("/edit_employee/<int:employee_id>", methods=["GET", "POST"])
 def edit_employee(employee_id):
     if not logged_in():
         return redirect(url_for("login"))
-
     if not (is_admin() or is_employee()):
         return redirect(url_for("login"))
 
@@ -1259,7 +1071,6 @@ def edit_employee(employee_id):
                 "SELECT * FROM employees WHERE id = %s",
                 (employee_id,)
             )
-
         else:
             cursor.execute(
                 """
@@ -1271,7 +1082,6 @@ def edit_employee(employee_id):
             )
 
         employee = cursor.fetchone()
-
         if not employee:
             flash("Employee record not found or access denied.")
             return redirect(url_for("home"))
@@ -1285,13 +1095,10 @@ def edit_employee(employee_id):
             )
 
         data, error = validate_employee_form(request.form)
-
         if error:
             return form_error(
-                error,
-                "edit_employee.html",
-                request.form.to_dict(),
-                employee
+                error, "edit_employee.html",
+                request.form.to_dict(), employee
             )
 
         cursor.execute(
@@ -1303,7 +1110,6 @@ def edit_employee(employee_id):
             """,
             (data["email"], data["mobile"], employee_id)
         )
-
         if cursor.fetchone():
             return form_error(
                 "That email address or mobile number is already used by another employee.",
@@ -1314,20 +1120,14 @@ def edit_employee(employee_id):
 
         new_photo = employee.get("profile_picture")
         new_resume = employee.get("resume")
-
         photo = request.files.get("profile_picture")
         resume = request.files.get("resume")
 
         if photo and photo.filename:
-            new_photo = save_upload(
-                photo, PHOTO_EXTENSIONS, "photo"
-            )
+            new_photo = save_upload(photo, PHOTO_EXTENSIONS, "photo")
             saved_files.append(new_photo)
-
         if resume and resume.filename:
-            new_resume = save_upload(
-                resume, RESUME_EXTENSIONS, "resume"
-            )
+            new_resume = save_upload(resume, RESUME_EXTENSIONS, "resume")
             saved_files.append(new_resume)
 
         cursor.execute(
@@ -1360,96 +1160,55 @@ def edit_employee(employee_id):
             WHERE id = %s
             """,
             (
-                data["first_name"],
-                data["last_name"],
-                data["dob"],
-                data["gender"],
-                data["email"],
-                data["mobile"],
-                data["department"],
-                data["designation"],
-                data["joining_date"],
-                data["employment_type"],
-                data["salary"],
-                data["qualification"],
-                data["college"],
-                data["graduation_year"],
-                data["skills"],
-                data["experience"],
-                data["house_number"],
-                data["street"],
-                data["city"],
-                data["state"],
-                data["pincode"],
-                data["emergency_contact"],
-                new_photo,
-                new_resume,
+                data["first_name"], data["last_name"], data["dob"],
+                data["gender"], data["email"], data["mobile"],
+                data["department"], data["designation"],
+                data["joining_date"], data["employment_type"],
+                data["salary"], data["qualification"], data["college"],
+                data["graduation_year"], data["skills"],
+                data["experience"], data["house_number"], data["street"],
+                data["city"], data["state"], data["pincode"],
+                data["emergency_contact"], new_photo, new_resume,
                 employee_id
             )
         )
-
         connection.commit()
 
         if photo and photo.filename:
-            remove_saved_files([
-                employee.get("profile_picture")
-            ])
-
+            remove_saved_files([employee.get("profile_picture")])
         if resume and resume.filename:
-            remove_saved_files([
-                employee.get("resume")
-            ])
+            remove_saved_files([employee.get("resume")])
 
         flash("Employee details updated successfully.")
-
         if is_employee():
             return redirect(url_for("my_profile"))
-
         return redirect(url_for("admin_dashboard"))
 
     except IntegrityError:
         if connection:
             connection.rollback()
-
         remove_saved_files(saved_files)
-
         flash("Email address or mobile number is already registered.")
-
-        return redirect(
-            url_for("edit_employee", employee_id=employee_id)
-        )
-
+        return redirect(url_for("edit_employee", employee_id=employee_id))
     except (mysql.connector.Error, OSError, ValueError):
         if connection:
             connection.rollback()
-
         remove_saved_files(saved_files)
-
         app.logger.exception("Employee update error.")
-
         flash("Unable to update employee details.")
-
-        return redirect(
-            url_for("edit_employee", employee_id=employee_id)
-        )
-
+        return redirect(url_for("edit_employee", employee_id=employee_id))
     finally:
         if cursor:
             cursor.close()
-
         if connection and connection.is_connected():
             connection.close()
 
 
 # --------------------------------------------------
-# DELETE EMPLOYEE
-# ADMIN ONLY
+# DELETE EMPLOYEE - ADMIN ONLY
 # --------------------------------------------------
 
-@app.route(
-    "/delete_employee/<int:employee_id>",
-    methods=["POST"]
-)
+@app.route("/delete_employee/<int:employee_id>", methods=["POST"])
 def delete_employee(employee_id):
     if not is_admin():
         flash("Only Admins can delete employee records.")
@@ -1457,11 +1216,9 @@ def delete_employee(employee_id):
 
     connection = None
     cursor = None
-
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-
         cursor.execute(
             """
             SELECT profile_picture, resume
@@ -1470,39 +1227,26 @@ def delete_employee(employee_id):
             """,
             (employee_id,)
         )
-
         employee = cursor.fetchone()
-
         if not employee:
             flash("Employee record not found.")
             return redirect(url_for("admin_dashboard"))
 
-        cursor.execute(
-            "DELETE FROM employees WHERE id = %s",
-            (employee_id,)
-        )
-
+        cursor.execute("DELETE FROM employees WHERE id = %s", (employee_id,))
         connection.commit()
-
         remove_saved_files([
             employee.get("profile_picture"),
             employee.get("resume")
         ])
-
         flash("Employee record permanently deleted.")
-
     except mysql.connector.Error:
         if connection:
             connection.rollback()
-
         app.logger.exception("Employee delete error.")
-
         flash("Unable to delete employee record.")
-
     finally:
         if cursor:
             cursor.close()
-
         if connection and connection.is_connected():
             connection.close()
 
@@ -1510,8 +1254,7 @@ def delete_employee(employee_id):
 
 
 # --------------------------------------------------
-# EXCEL EXPORT
-# ADMIN ONLY
+# EXCEL EXPORT - ADMIN ONLY
 # --------------------------------------------------
 
 @app.route("/export_excel")
@@ -1522,11 +1265,9 @@ def export_excel():
 
     connection = None
     cursor = None
-
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-
         cursor.execute(
             """
             SELECT
@@ -1540,78 +1281,56 @@ def export_excel():
             ORDER BY id DESC
             """
         )
-
         employees = cursor.fetchall()
-
     except mysql.connector.Error:
         app.logger.exception("Excel export query failed.")
-
         flash("Unable to export employee records.")
         return redirect(url_for("admin_dashboard"))
-
     finally:
         if cursor:
             cursor.close()
-
         if connection and connection.is_connected():
             connection.close()
 
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Employees"
-
     headers = [
-        "Employee ID", "First Name", "Last Name",
-        "Date of Birth", "Gender", "Email", "Mobile",
-        "Department", "Designation", "Date of Joining",
-        "Employment Type", "Annual Salary",
+        "Employee ID", "First Name", "Last Name", "Date of Birth",
+        "Gender", "Email", "Mobile", "Department", "Designation",
+        "Date of Joining", "Employment Type", "Annual Salary",
         "Highest Qualification", "University / College",
-        "Graduation Year", "Technical Skills",
-        "Years of Experience", "House Number",
-        "Street", "City", "State", "PIN Code",
+        "Graduation Year", "Technical Skills", "Years of Experience",
+        "House Number", "Street", "City", "State", "PIN Code",
         "Emergency Contact"
     ]
-
     sheet.append(headers)
-
     for cell in sheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill(
-            "solid", fgColor="1E40AF"
-        )
+        cell.fill = PatternFill("solid", fgColor="1E40AF")
 
     keys = [
-        "employee_id", "first_name", "last_name",
-        "dob", "gender", "email", "mobile",
-        "department", "designation", "joining_date",
-        "employment_type", "salary", "qualification",
-        "college", "graduation_year", "skills",
-        "experience", "house_number", "street",
-        "city", "state", "pincode", "emergency_contact"
+        "employee_id", "first_name", "last_name", "dob", "gender",
+        "email", "mobile", "department", "designation", "joining_date",
+        "employment_type", "salary", "qualification", "college",
+        "graduation_year", "skills", "experience", "house_number",
+        "street", "city", "state", "pincode", "emergency_contact"
     ]
-
     for employee in employees:
         row = []
-
         for key in keys:
             value = employee.get(key)
-
             if isinstance(value, (date, datetime)):
                 value = value.isoformat()
-
             row.append(value)
-
         sheet.append(row)
 
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
-
     for column_cells in sheet.columns:
         max_length = max(
-            len(str(cell.value or ""))
-            for cell in column_cells
+            len(str(cell.value or "")) for cell in column_cells
         )
-
         sheet.column_dimensions[
             column_cells[0].column_letter
         ].width = min(max_length + 2, 35)
@@ -1619,7 +1338,6 @@ def export_excel():
     output = BytesIO()
     workbook.save(output)
     output.seek(0)
-
     return send_file(
         output,
         as_attachment=True,
@@ -1632,48 +1350,64 @@ def export_excel():
 
 
 # --------------------------------------------------
-# CONTACT US
-# EMPLOYEE CAN SEND ISSUES TO ADMIN
+# CONTACT US - EMPLOYEE CAN SEND ISSUES TO ADMIN
 # --------------------------------------------------
 
 @app.route("/contact_us", methods=["GET", "POST"])
 def contact_us():
-
     if not is_employee():
         flash("Employee access is required.")
         return redirect(url_for("login"))
 
     if request.method == "POST":
-
         subject = (request.form.get("subject") or "").strip()
         message = (request.form.get("message") or "").strip()
 
         if not subject or not message:
             flash("Please fill in all fields.")
             return redirect(url_for("contact_us"))
-
         if len(subject) > 150 or len(message) > 3000:
             flash("Your subject or message is too long.")
             return redirect(url_for("contact_us"))
 
-        admin_email = os.getenv("MAIL_USERNAME")
-
-        if not admin_email:
-            app.logger.error("Admin email is not configured.")
-            flash("Unable to send your message. Please contact Admin.")
-            return redirect(url_for("contact_us"))
-
         employee_name = session.get("user_name", "Employee")
+        employee_email = session.get("user_email", "")
+        connection = None
+        cursor = None
+        try:
+            connection = get_db_connection()
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                INSERT INTO employee_issues
+                (employee_name, employee_email, subject, message)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (employee_name, employee_email, subject, message)
+            )
+            connection.commit()
+        except mysql.connector.Error:
+            if connection:
+                connection.rollback()
+            app.logger.exception("Unable to save employee issue.")
+            flash("Unable to submit your issue. Please try again.")
+            return redirect(url_for("contact_us"))
+        finally:
+            if cursor:
+                cursor.close()
+            if connection and connection.is_connected():
+                connection.close()
 
-        email_subject = f"Employee Issue: {subject}"
-
-        email_body = f"""
+        admin_email = os.getenv("MAIL_USERNAME")
+        if admin_email:
+            email_subject = f"Employee Issue: {subject}"
+            email_body = f"""
 Hello Admin,
 
 An employee has submitted an issue through the Contact Us form.
 
 Employee Name: {employee_name}
-Employee Email: {session.get("user_email", "Not available")}
+Employee Email: {employee_email}
 
 Subject: {subject}
 
@@ -1685,21 +1419,21 @@ Please review this issue.
 Thank you,
 Employee Management System
 """
+            try:
+                if not send_email(admin_email, email_subject, email_body):
+                    app.logger.error(
+                        "Issue saved, but admin notification email failed."
+                    )
+            except Exception:
+                app.logger.exception(
+                    "Issue saved, but admin notification email failed."
+                )
 
-        if send_email(admin_email, email_subject, email_body):
-            flash("Your message has been sent successfully to Admin.")
-        else:
-            flash("Unable to send your message. Please try again later.")
-
+        flash("Your issue has been submitted successfully.")
         return redirect(url_for("contact_us"))
 
     return render_template("contact_us.html")
 
-
-
-# --------------------------------------------------
-# RESET PASSWORD
-# --------------------------------------------------
 
 # --------------------------------------------------
 # RESET PASSWORD
@@ -1707,7 +1441,6 @@ Employee Management System
 
 @app.route("/reset_password/<token>", methods=["GET", "POST"])
 def reset_password(token):
-
     token_data = verify_reset_token(token)
 
     if not token_data:
@@ -1718,12 +1451,8 @@ def reset_password(token):
     original_password_hash = token_data["password_hash"]
 
     if request.method == "POST":
-
         password = request.form.get("password") or ""
-
-        confirm_password = (
-            request.form.get("confirm_password") or ""
-        )
+        confirm_password = request.form.get("confirm_password") or ""
 
         if len(password) < 8:
             flash("Password must contain at least 8 characters.")
@@ -1744,29 +1473,54 @@ def reset_password(token):
             connection = get_db_connection()
             cursor = connection.cursor()
 
-            # Check whether the reset link has already been used.
             cursor.execute(
-                """
-                SELECT password_hash
-                FROM users
-                WHERE email = %s
-                """,
+                "SELECT password_hash FROM users WHERE email = %s",
                 (email,)
             )
-
             current_user = cursor.fetchone()
 
-            if (
-                not current_user
-                or current_user[0] != original_password_hash
-            ):
+            if not current_user:
+                flash("User account not found.")
+                return redirect(url_for("login"))
+
+            current_hash = current_user[0]
+
+            # Diagnostic checks: these log only True or False.
+            token_match = bcrypt.check_password_hash(
+                original_password_hash, password
+            )
+            database_match = bcrypt.check_password_hash(
+                current_hash, password
+            )
+            token_current = (current_hash == original_password_hash)
+
+            app.logger.warning(
+                "RESET DEBUG: token password match = %s", token_match
+            )
+            app.logger.warning(
+                "RESET DEBUG: database password match = %s", database_match
+            )
+            app.logger.warning(
+                "RESET DEBUG: token hash matches database hash = %s",
+                token_current
+            )
+
+            # Reject the existing password.
+            if token_match or database_match:
                 flash(
-                    "This password reset link is invalid "
-                    "or has already been used."
+                    "Your new password cannot be the same as your old password."
+                )
+                return render_template("reset_password.html")
+
+            # Reject expired-in-state or previously used reset links.
+            if not token_current:
+                flash(
+                    "This reset link is invalid or has already been used. "
+                    "Please request a new link."
                 )
                 return redirect(url_for("login"))
 
-            hashed_password = bcrypt.generate_password_hash(
+            new_password_hash = bcrypt.generate_password_hash(
                 password
             ).decode("utf-8")
 
@@ -1776,28 +1530,24 @@ def reset_password(token):
                 SET password_hash = %s
                 WHERE email = %s
                 """,
-                (hashed_password, email)
+                (new_password_hash, email)
             )
 
-            if cursor.rowcount == 0:
+            if cursor.rowcount != 1:
+                connection.rollback()
                 flash("Unable to update password. Please try again.")
                 return render_template("reset_password.html")
 
             connection.commit()
 
-            flash(
-                "Your password has been reset successfully. "
-                "Please log in."
-            )
-
+            flash("Your password has been reset successfully. Please log in.")
             return redirect(url_for("login"))
 
-        except mysql.connector.Error:
+        except (mysql.connector.Error, ValueError, TypeError):
             if connection:
                 connection.rollback()
 
-            app.logger.exception("Password reset database error.")
-
+            app.logger.exception("Password reset failed.")
             flash("Unable to reset your password. Please try again.")
             return render_template("reset_password.html")
 
