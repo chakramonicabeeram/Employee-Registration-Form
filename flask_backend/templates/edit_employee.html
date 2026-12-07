@@ -5,6 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Edit Employee - Employee Registration System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; font-family: Arial, sans-serif; background: #f1f5f9; color: #334155; }
@@ -33,9 +35,13 @@
 <body>
 <header>
     <h2>Employee Registration System</h2>
-    <a href="{{ url_for('home') }}">Back to Home</a>
-</header>
 
+    <div>
+        <a href="#" onclick="changeTheme('light'); return false;">Light Mode</a>
+        <a href="#" onclick="changeTheme('dark'); return false;">Dark Mode</a>
+        <a href="{{ url_for('home') }}">Back to Home</a>
+    </div>
+</header>
 <div class="container">
     <div class="panel">
         <h2>Edit Employee Details</h2>

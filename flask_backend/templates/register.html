@@ -5,6 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Create Account - Employee Registration System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
 
     <style>
         * {
@@ -109,12 +111,65 @@
         .login-link a:hover {
             text-decoration: underline;
         }
+        /* Theme Controls */
+.theme-controls {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.theme-controls button {
+    width: auto;
+    padding: 8px 12px;
+    font-size: 12px;
+    border: 1px solid #2563eb;
+    border-radius: 6px;
+    background: #2563eb;
+    color: white;
+    cursor: pointer;
+}
+
+/* Registration Dark Mode */
+body.dark {
+    background: #0f172a !important;
+}
+
+body.dark .register-container {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark .register-container h2 {
+    color: #93c5fd;
+}
+
+body.dark .register-container .subtitle,
+body.dark .register-container label,
+body.dark .register-container .login-link {
+    color: #e2e8f0;
+}
+
+body.dark .register-container input {
+    background: #334155;
+    color: white;
+    border-color: #64748b;
+}
+
+body.dark .register-container .password-hint {
+    color: #cbd5e1;
+}
     </style>
 </head>
 
 <body>
 
     <div class="register-container">
+
+         <div class="theme-controls">
+              <button type="button" onclick="changeTheme('light')">☀ Light Mode</button>
+              <button type="button" onclick="changeTheme('dark')">🌙 Dark Mode</button>
+         </div>
 
         <h2>Create Account</h2>
 

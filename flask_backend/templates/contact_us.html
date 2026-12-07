@@ -5,6 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Contact Us - Employee Management System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
 
     <style>
         * {
@@ -94,15 +96,65 @@
             color: white;
             text-align: center;
         }
+        /* Contact Us - Dark Mode */
+body.dark {
+    background: #0f172a !important;
+    color: #f8fafc;
+}
+
+body.dark .navbar,
+body.dark footer {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark .container {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark h1 {
+    color: #93c5fd;
+}
+
+body.dark p,
+body.dark label {
+    color: #e2e8f0;
+}
+
+body.dark input,
+body.dark textarea {
+    background: #334155;
+    color: white;
+    border-color: #64748b;
+}
+
+body.dark .message {
+    background: #14532d;
+    color: #bbf7d0;
+}
+
+body.dark button {
+    background: #2563eb;
+    color: white;
+}
+
+body.dark button:hover {
+    background: #1d4ed8;
+}
     </style>
 </head>
 
 <body>
 
-    <div class="navbar">
-        <a href="{{ url_for('employee_dashboard') }}">Employee Dashboard</a>
-        <a href="{{ url_for('logout') }}">Logout</a>
-    </div>
+   <div class="navbar">
+    <a href="{{ url_for('employee_dashboard') }}">Employee Dashboard</a>
+
+    <a href="#" onclick="changeTheme('light'); return false;">☀ Light Mode</a>
+    <a href="#" onclick="changeTheme('dark'); return false;">🌙 Dark Mode</a>
+
+    <a href="{{ url_for('logout') }}">Logout</a>
+   </div>
 
     <div class="container">
 

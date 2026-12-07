@@ -1,0 +1,103 @@
+/* Common Dark Mode */
+body.dark {
+    background: #0f172a !important;
+    color: #f8fafc !important;
+}
+
+/* Common content areas */
+body.dark .login-container,
+body.dark .search-box,
+body.dark .table-container,
+body.dark .container-card {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+/* Headings */
+body.dark h1,
+body.dark h2,
+body.dark h3 {
+    color: #93c5fd;
+}
+
+/* Labels and paragraphs */
+body.dark label,
+body.dark p,
+body.dark span {
+    color: #e2e8f0;
+}
+
+/* Input fields */
+body.dark input,
+body.dark textarea,
+body.dark select {
+    background: #334155;
+    color: white;
+    border-color: #64748b;
+}
+
+/* Tables */
+body.dark td {
+    color: #f8fafc;
+}
+
+body.dark tr:hover {
+    background: #334155;
+}
+
+/* Links */
+body.dark a {
+    color: #93c5fd;
+}
+/* Employee Profile - Dark Mode */
+body.dark .profile-card {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark .detail {
+    background: #334155;
+    color: #f8fafc;
+}
+
+body.dark .detail strong,
+body.dark .detail span {
+    color: #e2e8f0;
+}
+
+body.dark .employee-id {
+    color: #cbd5e1;
+}
+
+body.dark .profile-header h1,
+body.dark .section h3 {
+    color: #93c5fd;
+}
+/* Edit Employee - Dark Mode */
+body.dark .panel {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark .panel h2,
+body.dark .panel h3 {
+    color: #93c5fd;
+}
+
+body.dark .section {
+    border-top-color: #475569;
+}
+
+body.dark .hint {
+    color: #cbd5e1;
+}
+
+body.dark .cancel {
+    background: #475569;
+    color: #f8fafc;
+}
+
+body.dark .flash {
+    background: #7f1d1d;
+    color: #fecaca;
+}

@@ -7,3 +7,4 @@ python-dotenv
 itsdangerous
 gunicorn
 certifi
+resend

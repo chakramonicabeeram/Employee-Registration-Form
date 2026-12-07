@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard - Employee Management System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
 
     <style>
         * {
@@ -264,18 +266,56 @@
                 width: 100%;
             }
         }
+
+        /* Dark Mode */
+body.dark {
+    background: #0f172a;
+    color: #f8fafc;
+}
+
+body.dark .heading h1,
+body.dark .section-heading {
+    color: #93c5fd;
+}
+
+body.dark .search-box,
+body.dark .table-container {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark .search-box input,
+body.dark .status-select {
+    background: #334155;
+    color: white;
+    border-color: #64748b;
+}
+
+body.dark tr:hover {
+    background: #334155;
+}
+
+body.dark th,
+body.dark td {
+    border-bottom-color: #475569;
+}
+
+body.dark .no-records {
+    color: #cbd5e1;
+}
     </style>
 </head>
 
-<body>
+<body class="{{ theme }}">
 
     <div class="navbar">
         <h2>Employee Management System</h2>
-
         <div>
             <span>Welcome, Admin</span>
+            <a href="#" onclick="changeTheme('light'); return false;">Light Mode</a>
+            <a href="#" onclick="changeTheme('dark'); return false;">Dark Mode</a>
             <a href="{{ url_for('logout') }}">Logout</a>
-        </div>
+        </div>  
     </div>
 
     <div class="container">

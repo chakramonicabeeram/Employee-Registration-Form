@@ -10,7 +10,7 @@ import mysql.connector
 from mysql.connector import IntegrityError
 from flask import (
     Flask, render_template, request, redirect,
-    url_for, session, flash, send_file
+    url_for, session, flash, send_file, make_response
 )
 from flask_bcrypt import Bcrypt
 from werkzeug.utils import secure_filename
@@ -437,7 +437,36 @@ def validate_employee_form(form):
 
     return data, None
 
+@app.route("/create_cookie")
+def create_cookie():
+    response = make_response("Cookie created successfully!")
+    response.set_cookie("username", "Monica", max_age=3600)
+    return response
 
+@app.route("/read_cookie")
+def read_cookie():
+    username = request.cookies.get("username")
+    return f"Cookie value is: {username}"
+
+@app.route("/delete_cookie")
+def delete_cookie():
+    response = make_response("Cookie deleted successfully!")
+    response.delete_cookie("username")
+    return response
+
+@app.route("/set_theme/<theme>")
+def set_theme(theme):
+    if theme not in ["light", "dark"]:
+        return "Invalid theme"
+
+    response = make_response(redirect(url_for("home")))
+    response.set_cookie("theme", theme, max_age=31536000)
+    return response
+
+@app.route("/get_theme")
+def get_theme():
+    theme = request.cookies.get("theme", "light")
+    return f"Your saved theme is: {theme}"
 # --------------------------------------------------
 # HOME / LOGIN
 # --------------------------------------------------
@@ -494,8 +523,8 @@ def login():
 
         return redirect(url_for("login"))
 
-    return render_template("login.html")
-
+    theme = request.cookies.get("theme", "light")
+    return render_template("login.html", theme=theme)
 
 # --------------------------------------------------
 # ACCOUNT REGISTRATION
@@ -730,6 +759,7 @@ def admin_dashboard():
             employees=employees,
             issues=issues,
             user_name=session.get("user_name"),
+            theme=request.cookies.get("theme", "light"),
             search=search
         )
 
@@ -745,6 +775,7 @@ def admin_dashboard():
             employees=[],
             issues=[],
             user_name=session.get("user_name"),
+            theme=request.cookies.get("theme", "light"),
             search=search
         )
 

@@ -5,6 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Employee System - Login</title>
+    
+    <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
 
     <style>
         * {
@@ -117,10 +120,41 @@
             text-align: center;
             margin-bottom: 15px;
         }
+
+        /* Dark Mode */
+body.dark {
+    background: #0f172a;
+    color: #f8fafc;
+}
+
+body.dark .login-container {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark h2 {
+    color: #93c5fd;
+}
+
+body.dark .subtitle {
+    color: #cbd5e1;
+}
+
+body.dark label,
+body.dark .register-link {
+    color: #e2e8f0;
+}
     </style>
 </head>
 
-<body>
+<body class="{{ theme }}">
+
+        <div style="position: absolute; top: 20px; right: 20px;">
+
+               <a href="#" onclick="changeTheme('light'); return false;">Light Mode</a> |
+               <a href="#" onclick="changeTheme('dark'); return false;">Dark Mode</a> 
+
+        </div>
 
     <div class="login-container">
 
