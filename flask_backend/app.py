@@ -1247,37 +1247,78 @@ def delete_employee(employee_id):
 
     connection = None
     cursor = None
+
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
+
+        # Get employee details and linked login account
         cursor.execute(
             """
-            SELECT profile_picture, resume
+            SELECT profile_picture, resume, user_id
             FROM employees
             WHERE id = %s
             """,
             (employee_id,)
         )
         employee = cursor.fetchone()
+
         if not employee:
             flash("Employee record not found.")
             return redirect(url_for("admin_dashboard"))
 
-        cursor.execute("DELETE FROM employees WHERE id = %s", (employee_id,))
+        user_id = employee.get("user_id")
+        delete_user_account = False
+
+        # Delete the linked account only if its role is employee
+        if user_id is not None:
+            cursor.execute(
+                "SELECT role FROM users WHERE id = %s",
+                (user_id,)
+            )
+            user = cursor.fetchone()
+
+            if user and user.get("role") == "employee":
+                delete_user_account = True
+
+        # Delete employee profile
+        cursor.execute(
+            "DELETE FROM employees WHERE id = %s",
+            (employee_id,)
+        )
+
+        # Delete linked employee login account
+        if delete_user_account:
+            cursor.execute(
+                "DELETE FROM users WHERE id = %s",
+                (user_id,)
+            )
+
+        # Commit both database changes together
         connection.commit()
+
+        # Remove uploaded files only after successful database deletion
         remove_saved_files([
             employee.get("profile_picture"),
             employee.get("resume")
         ])
-        flash("Employee record permanently deleted.")
+
+        if delete_user_account:
+            flash("Employee record and linked login account permanently deleted.")
+        else:
+            flash("Employee record permanently deleted.")
+
     except mysql.connector.Error:
         if connection:
             connection.rollback()
+
         app.logger.exception("Employee delete error.")
         flash("Unable to delete employee record.")
+
     finally:
         if cursor:
             cursor.close()
+
         if connection and connection.is_connected():
             connection.close()
 
